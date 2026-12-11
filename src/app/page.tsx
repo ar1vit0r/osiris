@@ -806,6 +806,8 @@ export default function Dashboard() {
        in hand when the splash lifts; the effect above does the flying. When
        the place can't be found the map stays on the globe. */
     let located = false;
+    // A late answer must not fly the camera away from someone already looking around.
+    const geoGiveUp = setTimeout(() => { located = true; }, 6000);
     // A link naming a place or a camera goes there instead of the viewer's city.
     const link = parseDeepLink(window.location.search);
     if (link.at) {
@@ -814,13 +816,18 @@ export default function Dashboard() {
       setHomeLocation(link.cam ? { ...link.at, zoom: 13 } : link.at);
     }
     if (link.cam) {
+      located = true;
       // A cold server answers before every region is in, so a miss is asked again.
       const findCamera = (tries: number) => {
         fetch('/api/cctv', { signal: geoController.signal })
           .then(r => r.json())
           .then(d => {
             const cam = d.cameras?.find((c: { id: unknown }) => String(c.id) === link.cam);
-            if (cam) setLinkCamera({ ...cam, type: 'cctv' });
+            if (cam) {
+              // A link with no place of its own flies to the camera's.
+              if (!link.at) setHomeLocation({ lat: cam.lat, lng: cam.lng, zoom: 13 });
+              setLinkCamera({ ...cam, type: 'cctv' });
+            }
             else if (tries > 1 && !geoController.signal.aborted) setTimeout(findCamera, 5000, tries - 1);
           })
           .catch(() => { /* the map still opens, without the camera */ });
@@ -840,22 +847,26 @@ export default function Dashboard() {
       .catch(() => { /* stay on the globe */ });
 
     return () => {
+      clearTimeout(geoGiveUp);
       geoController.abort();
       window.removeEventListener('pointerdown', cancelAutoLocate);
       window.removeEventListener('keydown', cancelAutoLocate);
     };
   }, []);
 
-  // URL state: persist active layers only (lat/lon comes from IP geolocation on each load)
+  // URL state: persist active layers, and keep what a link asked for so a reload opens it again
   const urlTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   useEffect(() => {
     if (typeof window === 'undefined') return;
     if (urlTimer.current) clearTimeout(urlTimer.current);
     urlTimer.current = setTimeout(() => {
       const active = Object.entries(activeLayers).filter(([,v]) => v).map(([k]) => k).join(',');
-      // A forecast being watched keeps its place in the address, so the address bar stays shareable.
-      const oiRun = new URLSearchParams(window.location.search).get('oi');
-      const url = `${window.location.pathname}?layers=${active}${oiRun ? `&oi=${encodeURIComponent(oiRun)}` : ''}`;
+      // A forecast being watched, or a linked place or camera, stays in the address, so it stays shareable.
+      const now = new URLSearchParams(window.location.search);
+      const kept = ['oi', 'lat', 'lng', 'zoom', 'cam', 'home']
+        .flatMap(k => { const v = now.get(k); return v ? [`&${k}=${encodeURIComponent(v)}`] : []; })
+        .join('');
+      const url = `${window.location.pathname}?layers=${active}${kept}`;
       window.history.replaceState(null, '', url);
     }, 1500);
   }, [activeLayers]);
