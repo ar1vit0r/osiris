@@ -96,7 +96,8 @@ export async function GET(req: Request, { params }: { params: Promise<{ path: st
   const configured = !!server && /^https?:\/\//.test(server) && TILESET.test(tileset);
 
   const hosted = process.env.BASEMAP_STYLE_URL?.trim() ?? '';
-  if (!configured && path.length === 1 && path[0] === 'style' && hosted.startsWith('https://')) {
+  // A half-written tile server setting answers 503 below rather than sending viewers elsewhere.
+  if (!server && !tileset && path.length === 1 && path[0] === 'style' && hosted.startsWith('https://')) {
     return NextResponse.redirect(hosted, { status: 307, headers: { 'Cache-Control': 'no-store' } });
   }
   if (!configured) {

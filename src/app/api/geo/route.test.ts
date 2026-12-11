@@ -51,6 +51,10 @@ describe('GET /api/geo?home=1', () => {
     expect(await (await home('localhost:3000')).json()).toEqual({ status: 'success', lat: 51.5, lon: -0.12 });
     vi.stubEnv('NODE_ENV', 'production');
     expect((await (await home('evil.test:3000')).json()).lat).toBeUndefined();
-    vi.unstubAllEnvs();
+    vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error('offline')));
+    const remote = await GET(new Request('http://localhost:3000/api/geo?home=1', {
+      headers: { host: 'localhost:3000', 'x-forwarded-for': '81.2.69.142' },
+    }));
+    expect((await remote.json()).lat).toBeUndefined();
   });
 });

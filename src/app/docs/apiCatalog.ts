@@ -352,6 +352,7 @@ export const API_GROUPS: ApiGroup[] = [
         path: '/api/geo',
         method: 'GET',
         summary: 'Geolocates the calling client by IP.',
+        params: [{ name: 'home', desc: '`1` returns the owner\'s `OSIRIS_HOME` (status, lat, lon), for requests from the machine itself only.' }],
         returns: ['status', 'query', 'city', 'regionName', 'country', 'lat', 'lon', 'isp', 'org'],
       },
     ],
