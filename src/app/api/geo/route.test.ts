@@ -1,4 +1,4 @@
-import { afterEach, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { GET } from './route';
 
 afterEach(() => {
@@ -41,4 +41,16 @@ it('in development, locates the developer’s own connection', async () => {
   vi.stubGlobal('fetch', fetchMock);
   await GET(request());
   expect(fetchMock.mock.calls[0][0]).toBe('https://ipapi.co/json/');
+});
+
+describe('GET /api/geo?home=1', () => {
+  const home = (host: string) => GET(new Request('http://localhost:3000/api/geo?home=1', { headers: { host } }));
+
+  it('answers the owner\'s place under a loopback Host only', async () => {
+    vi.stubEnv('OSIRIS_HOME', '51.5,-0.12');
+    expect(await (await home('localhost:3000')).json()).toEqual({ status: 'success', lat: 51.5, lon: -0.12 });
+    vi.stubEnv('NODE_ENV', 'production');
+    expect((await (await home('evil.test:3000')).json()).lat).toBeUndefined();
+    vi.unstubAllEnvs();
+  });
 });

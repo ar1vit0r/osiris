@@ -10,7 +10,10 @@ const NO_STORE = { 'Cache-Control': 'private, no-store' };
 export async function GET(request: Request) {
   try {
     // ?home=1 asks for OSIRIS_HOME ("lat,lng"), the owner's own place. Unset on a public deployment.
-    if (new URL(request.url).searchParams.get('home') === '1') {
+    // Only under a loopback Host: a public deployment, or a page that rebinds its own
+    // name to this machine, gets the ordinary visitor answer instead.
+    const asksHome = new URL(request.url).searchParams.get('home') === '1';
+    if (asksHome && /^(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/.test(request.headers.get('host') ?? '')) {
       const [lat, lon] = (process.env.OSIRIS_HOME ?? '').split(',').map(n => (n.trim() ? Number(n) : NaN));
       const known = Number.isFinite(lat) && Number.isFinite(lon);
       return NextResponse.json(known ? { status: 'success', lat, lon } : { status: 'fail', message: 'OSIRIS_HOME is not set' }, { headers: NO_STORE });
