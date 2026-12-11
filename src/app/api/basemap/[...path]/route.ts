@@ -15,6 +15,9 @@ import style from '@/lib/basemap/dark-matter.json';
  * Tile addresses carry the tileset, so a new world map gets new addresses and
  * every tile can be cached for a year. Both are required: without them every
  * request here answers 503, and the map has no basemap.
+ *
+ * BASEMAP_STYLE_URL, off by default, is the exception: with no tile server, the
+ * style request is sent on to that hosted style (its host then sees what is viewed).
  */
 export const dynamic = 'force-dynamic';
 
@@ -92,6 +95,10 @@ export async function GET(req: Request, { params }: { params: Promise<{ path: st
   const tileset = process.env.BASEMAP_TILESET?.trim() ?? '';
   const configured = !!server && /^https?:\/\//.test(server) && TILESET.test(tileset);
 
+  const hosted = process.env.BASEMAP_STYLE_URL?.trim() ?? '';
+  if (!configured && path.length === 1 && path[0] === 'style' && hosted.startsWith('https://')) {
+    return NextResponse.redirect(hosted, { status: 307, headers: { 'Cache-Control': 'no-store' } });
+  }
   if (!configured) {
     return NextResponse.json(
       { error: 'No tile server is set up: set BASEMAP_URL and BASEMAP_TILESET (see .env.example).' },

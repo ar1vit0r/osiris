@@ -9,6 +9,13 @@ const NO_STORE = { 'Cache-Control': 'private, no-store' };
 // Three providers with cascading fallback for maximum reliability
 export async function GET(request: Request) {
   try {
+    // ?home=1 asks for OSIRIS_HOME ("lat,lng"), the owner's own place. Unset on a public deployment.
+    if (new URL(request.url).searchParams.get('home') === '1') {
+      const [lat, lon] = (process.env.OSIRIS_HOME ?? '').split(',').map(n => (n.trim() ? Number(n) : NaN));
+      const known = Number.isFinite(lat) && Number.isFinite(lon);
+      return NextResponse.json(known ? { status: 'success', lat, lon } : { status: 'fail', message: 'OSIRIS_HOME is not set' }, { headers: NO_STORE });
+    }
+
     const ip = visitorIp(request) ?? '';
 
     /* No public address means the proxy chain lost the visitor's. Asking the

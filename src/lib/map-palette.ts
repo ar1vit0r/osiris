@@ -62,7 +62,7 @@ export const MAP_VARS: Record<MapPaletteKey, string> = {
  */
 export const MAP_DEFAULTS: MapPalette = {
   cctv: '#00e676',
-  satComms: '#00e676',
+  satComms: '#b388ff',
   satMilitary: '#ff3d3d',
   satNavigation: '#448aff',
   satEarth: '#90ee90',

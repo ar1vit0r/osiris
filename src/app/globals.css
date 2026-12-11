@@ -42,7 +42,7 @@
      What the map itself draws with. Mirrored in src/lib/map-palette.ts, which
      reads these back; the two copies are pinned together by its tests. */
   --map-cctv: #00e676;
-  --map-sat-comms: #00e676;
+  --map-sat-comms: #b388ff;
   --map-sat-military: #ff3d3d;
   --map-sat-navigation: #448aff;
   --map-sat-earth: #90ee90;

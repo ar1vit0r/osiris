@@ -22,6 +22,14 @@ describe('GET /api/basemap without a tile server', () => {
     expect((await res.json()).error).toMatch(/BASEMAP_URL/);
   });
 
+  it('sends the style on to a hosted one only when one is set', async () => {
+    vi.stubEnv('BASEMAP_STYLE_URL', 'https://tiles.openfreemap.org/styles/dark');
+    const res = await get('style');
+    expect(res.status).toBe(307);
+    expect(res.headers.get('location')).toBe('https://tiles.openfreemap.org/styles/dark');
+    expect((await get('tiles/protomaps-1/3/4/2')).status).toBe(503);
+  });
+
   it('serves no tiles', async () => {
     vi.stubGlobal('fetch', vi.fn());
     expect((await get('tiles/protomaps-1/3/4/2')).status).toBe(503);

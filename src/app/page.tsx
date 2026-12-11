@@ -42,7 +42,6 @@ const LIDAR_DRAW_TITLE: Record<LidarPurpose, string> = { field: 'FIELD', profile
 // not the toolbar has loaded yet.
 import { toShape, queryRing, type DrawMode, type DrawnShape, type DrawProgress, type DrawResult } from '@/lib/draw';
 import { selectInPolygon } from '@/lib/aoi';
-import { pickLandingCity } from '@/lib/landing-cities';
 import { placeAt, searchPlaces } from '@/lib/geosearch';
 import { diffSweep, appendEvents, type WatchBaseline, type WatchEvent } from '@/lib/watch';
 import { STORAGE_KEY, serializeShapes, deserializeShapes, shapesToGeoJSON, downloadFile } from '@/lib/aoi-export';
@@ -61,6 +60,7 @@ import type { OiGlobe, OiHover } from '@/lib/oi/globe';
 import { look } from '@/lib/vision/store';
 import { addToWall, WALL_MAX } from '@/lib/camera-wall';
 import type { CameraCardProps } from '@/components/CameraViewer';
+import { parseDeepLink } from '@/lib/deep-link';
 import { useLidar, lidarStore, completeDraw as lidarCompleteDraw, cancelDraw as lidarCancelDraw, setCursor as lidarCursor, setTab as setLidarTab, setRelief as setLidarRelief, analyseArea, profileAlong, open3dWithRain, clearField as clearLidarField, clearProfile as clearLidarProfile, makeCutout as lidarMakeCutout, type DrawPurpose as LidarPurpose } from '@/lib/lidar/store';
 import { boxAround, boxProblem, cutoutPath, describeBox, openCutoutTab, type LngLatBox } from '@/lib/cutout';
 import { describeFlight, lidarFlightAt } from '@/lib/lidar/usgs';
@@ -209,7 +209,7 @@ export default function Dashboard() {
   const [splashGone, setSplashGone] = useState(false);
   /* Where the viewer is, by IP. Asked for at once; the camera flies there
      once the splash has gone. */
-  const [homeLocation, setHomeLocation] = useState<{ lat: number; lng: number } | null>(null);
+  const [homeLocation, setHomeLocation] = useState<{ lat: number; lng: number; zoom?: number } | null>(null);
   const autoLocateCancelled = useRef(false);
 
   /* The cameras open on the camera wall, in the order opened: a click on the
@@ -529,9 +529,8 @@ export default function Dashboard() {
     /* Buses and other transit from operators' GPS feeds — see lib/transit.
        Off until asked for: it is city-scale, and reads feeds only for the view. */
     transit: false,
-    // On from the start: the orbiting fleet around the globe is the first
-    // thing the splash lifts onto.
-    satellites: true,
+    // Off until asked for: thousands of dots round the globe hide what is on the ground.
+    satellites: false,
     sat_comms: false,
     sat_military: false,
     sat_navigation: false,
@@ -755,10 +754,20 @@ export default function Dashboard() {
      Starting as it began to fade meant a busy first load (the satellite
      catalogue is ~19k objects) could hold the fade until the camera was
      nearly at street level, and the globe was never seen. */
+  const flyEndsAt = useRef(0);
   useEffect(() => {
     if (!splashGone || !homeLocation || autoLocateCancelled.current) return;
-    setFlyToLocation({ ...homeLocation, zoom: 8, duration: 3500, ts: Date.now() });
+    flyEndsAt.current = Date.now() + 3500;
+    setFlyToLocation({ zoom: 8, ...homeLocation, duration: 3500, ts: Date.now() });
   }, [splashGone, homeLocation]);
+
+  // A linked camera opens when the fly-in reaches it, as a click on its dot would.
+  const [linkCamera, setLinkCamera] = useState<CameraCardProps['camera'] | null>(null);
+  useEffect(() => {
+    if (!splashGone || !linkCamera) return;
+    const t = setTimeout(() => openCameras([linkCamera]), Math.max(0, flyEndsAt.current - Date.now()));
+    return () => clearTimeout(t);
+  }, [splashGone, linkCamera, openCameras]);
 
   // On mount: restore layers, probe optional feeds, and geolocate by IP
   useEffect(() => {
@@ -795,18 +804,30 @@ export default function Dashboard() {
     window.addEventListener('keydown', cancelAutoLocate, { once: true });
     /* Asked for at once rather than after a fixed 3 s wait, so the answer is
        in hand when the splash lifts; the effect above does the flying. When
-       the visitor's city can't be found (no public address, every provider
-       failed, or no answer within 6 s) the fly-in still happens, to a random
-       well-covered city, rather than stopping on the globe. */
+       the place can't be found the map stays on the globe. */
     let located = false;
-    const landSomewhere = () => {
-      if (located || geoController.signal.aborted) return;
+    // A link naming a place or a camera goes there instead of the viewer's city.
+    const link = parseDeepLink(window.location.search);
+    if (link.at) {
       located = true;
-      const city = pickLandingCity();
-      setHomeLocation({ lat: city.lat, lng: city.lng });
-    };
-    const geoGiveUp = setTimeout(landSomewhere, 6000);
-    fetch('/api/geo', { signal: geoController.signal })
+      // A camera is framed as a click on its dot frames it.
+      setHomeLocation(link.cam ? { ...link.at, zoom: 13 } : link.at);
+    }
+    if (link.cam) {
+      // A cold server answers before every region is in, so a miss is asked again.
+      const findCamera = (tries: number) => {
+        fetch('/api/cctv', { signal: geoController.signal })
+          .then(r => r.json())
+          .then(d => {
+            const cam = d.cameras?.find((c: { id: unknown }) => String(c.id) === link.cam);
+            if (cam) setLinkCamera({ ...cam, type: 'cctv' });
+            else if (tries > 1 && !geoController.signal.aborted) setTimeout(findCamera, 5000, tries - 1);
+          })
+          .catch(() => { /* the map still opens, without the camera */ });
+      };
+      findCamera(4);
+    }
+    fetch(link.home ? '/api/geo?home=1' : '/api/geo', { signal: geoController.signal })
       .then(r => r.json())
       .then(geo => {
         if (located || geoController.signal.aborted) return;
@@ -814,14 +835,11 @@ export default function Dashboard() {
             Number.isFinite(geo.lat) && Number.isFinite(geo.lon) && Math.abs(geo.lat) <= 90 && Math.abs(geo.lon) <= 180) {
           located = true;
           setHomeLocation({ lat: geo.lat, lng: geo.lon });
-        } else {
-          landSomewhere();
         }
       })
-      .catch(landSomewhere);
+      .catch(() => { /* stay on the globe */ });
 
     return () => {
-      clearTimeout(geoGiveUp);
       geoController.abort();
       window.removeEventListener('pointerdown', cancelAutoLocate);
       window.removeEventListener('keydown', cancelAutoLocate);
